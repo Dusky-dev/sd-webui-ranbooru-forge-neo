@@ -39,6 +39,16 @@ You can use the prompt plus the original image of the random booru pictures to c
 
 ## Additional Modes
 These can be used with the Basic Search and img2img examples.
+### Prose mode
+Enable `Prose mode` when your prompt is tags followed by prose. Ranbooru puts the fetched tags after your tags and before the prose, and leaves the prose exactly as you typed it, line breaks and commas included. Limit tags, Max tags, Skip tags already in prompt, Change Background and Change Color work on the tags only.
+
+```
+masterpiece, 1girl, A girl, soaked by the rain, waits at the bus stop.
+→ masterpiece, 1girl, <fetched tags>, A girl, soaked by the rain, waits at the bus stop.
+```
+
+The prose starts at the first part (between commas) that reads as a sentence: it has `.`, `!` or `?` outside brackets, or six words or more. If that part starts in lowercase, the prose moves back to an earlier part on the same line that starts with a capital letter (`A girl, smiling softly, stands…`), so a sentence with commas stays whole; it doesn't move back past a tag (one word, or one with `_`). Brackets without a partner, such as `>_<` or `<3`, are plain text, and keywords such as `BREAK` don't count as capitals. To be sure where the prose starts, put it on its own line: after a line break, a lowercase sentence with no capital before it takes its whole line. Without one, a capitalised name right before a lowercase sentence (`Hatsune Miku, she sings.`) is taken as the start of the prose, and so is a title written with spaces that ends in `!` or `?` (`love live!`; `love_live!` and `k-on!` are fine). A prompt with no sentence is all tags, and Prose mode changes nothing. Prompts that start with prose are not supported: the fetched tags always go before it.
+
 ### Only Poses
 Enable `Only poses` to keep the composition of the random posts (pose, action, expression, camera angle, subject count like `1girl`) while removing the tags that describe *who* is in the picture:
 - **Appearance:** hair colour, length and style (`long_hair`, `twintails`, `blunt_bangs`), eyes (`blue_eyes`, `slit_pupils`), skin, body type (`large_breasts`, `muscular`), animal ears, tails, horns, wings and halos, moles, scars and freckles.

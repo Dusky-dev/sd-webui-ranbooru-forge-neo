@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 from functools import wraps
+import inspect
 
 from modules.processing import (
     process_images,
@@ -129,7 +130,6 @@ RANBOORU_STATE_FIELDS = (
     'max_pages',
     'change_dash',
     'same_prompt',
-    'fringe_benefits',
     'remove_tags',
     'use_img2img',
     'denoising',
@@ -151,6 +151,7 @@ RANBOORU_STATE_FIELDS = (
     'clothing_tags',
     'names_all_boorus',
     'skip_prompt_tags',
+    'prose_mode',
     'save_credentials',
 )
 
@@ -319,6 +320,33 @@ def clear_ranbooru_progress_on_error(callback):
         except Exception:
             clear_ranbooru_progress()
             raise
+    return wrapped
+
+
+def keep_prose(callback):
+    """Prose mode: Ranbooru sees only the tags at the start of the prompt.
+
+    The prose after them is put back unchanged when before_process ends,
+    also when it fails (Forge reports the error and still generates), so
+    Limit/Max tags, tag skipping and comma clean-up never touch it.
+    """
+    names = list(inspect.signature(callback).parameters)[2:]
+
+    @wraps(callback)
+    def wrapped(self, p, *args, **kwargs):
+        options = dict(zip(names, args), **kwargs)
+        prose = ''
+        if options.get('enabled') and options.get('prose_mode'):
+            tags, separator, prose = split_prose(p.prompt)
+            if prose:
+                p.prompt = tags
+                print(f'[Ranbooru] Prose mode: {len(prose)} characters of prose kept as typed')
+        try:
+            return callback(self, p, *args, **kwargs)
+        finally:
+            if prose:
+                p.prompt = join_prose(p.prompt, separator, prose)
+
     return wrapped
 
 
@@ -1221,10 +1249,6 @@ def get_available_ratings(booru):
     )
 
 
-def show_fringe_benefits(booru):
-    return gr.update(visible=(booru == 'gelbooru'))
-
-
 def check_exception(booru, parameters):
     tags = parameters.get('tags')
 
@@ -1333,7 +1357,7 @@ class BooruHTTP:
                     backend='sqlite',
                     expire_after=3600,
                     ignored_parameters=CACHE_IGNORED_PARAMETERS,
-                    # Gelbooru's Fringe Benefits cookie changes the results.
+                    # Gelbooru's fringeBenefits cookie changes the results.
                     match_headers=['Cookie'],
                     filter_fn=cacheable_reply,
                 )
@@ -1583,7 +1607,7 @@ class Gelbooru(Booru):
     # Referer to hotlink.php, which serves the post's HTML page.
     image_referer = 'https://gelbooru.com/'
 
-    def __init__(self, fringe_benefits, api_key=None, user_id=None):
+    def __init__(self, api_key=None, user_id=None):
         super().__init__(
             'gelbooru',
             (
@@ -1592,7 +1616,6 @@ class Gelbooru(Booru):
                 f'&json=1&limit={POST_AMOUNT}'
             )
         )
-        self.fringeBenefits = fringe_benefits
         self.api_key = api_key
         self.user_id = user_id
         self.headers = {'User-Agent': 'Ranbooru-Forge-Neo/1.0'}
@@ -1607,7 +1630,9 @@ class Gelbooru(Booru):
             {'api_key': self.api_key, 'user_id': self.user_id}
             if self.api_key and self.user_id else None
         )
-        cookies = {'fringeBenefits': 'yup'} if self.fringeBenefits else None
+        # Always show all of Gelbooru's content (its "Display all site
+        # content" setting); Mature Rating does the filtering.
+        cookies = {'fringeBenefits': 'yup'}
 
         for attempt in range(3):
             try:
@@ -2672,6 +2697,142 @@ def limit_prompt_tags(prompt, limit_tags, mode):
 
     return ', '.join(clean_prompt)
 
+PROSE_PAIRS = {'(': ')', '[': ']', '{': '}', '<': '>'}
+PROSE_MIN_WORDS = 6
+# Sentence punctuation after a word, so "1.2" and tags such as "?" or
+# "..." don't count.
+PROSE_SENTENCE_END = re.compile(r'\w[)\]"\'*]*[.!?]+(?=\s|$)')
+
+
+def _prose_brackets(prompt):
+    """For each character, whether it is inside a matched bracket pair.
+
+    Pairs are matched within one line only, and a bracket without its
+    partner (">_<", "<3", ":(") is plain text, so it can't hide the rest
+    of the prompt.
+    """
+    inside = [False] * len(prompt)
+    stack = []
+    for index, char in enumerate(prompt):
+        if char == '\n':
+            stack = []
+        elif char in PROSE_PAIRS:
+            stack.append(index)
+        elif char in PROSE_PAIRS.values():
+            for depth in range(len(stack) - 1, -1, -1):
+                if PROSE_PAIRS[prompt[stack[depth]]] == char:
+                    start = stack[depth]
+                    del stack[depth:]
+                    for k in range(start, index + 1):
+                        inside[k] = True
+                    break
+    return inside
+
+
+def _prose_segments(prompt, inside):
+    """Split a prompt at commas and line breaks outside brackets.
+
+    Returns (start, end, line) for each segment, where line counts the
+    line breaks before it. Weights such as (red hoodie:1.2) and LoRA tags
+    such as <lora:name:0.8> stay whole.
+    """
+    segments, line, start = [], 0, 0
+    for index, char in enumerate(prompt):
+        if char in ',\n' and not inside[index]:
+            segments.append((start, index, line))
+            if char == '\n':
+                line += 1
+            start = index + 1
+    segments.append((start, len(prompt), line))
+    return segments
+
+
+def _prose_like_tag(text):
+    """A segment that reads as a tag: one word, or with an underscore."""
+    return '_' in text or len(text.split()) < 2
+
+
+def _prose_capital(text):
+    """Starts with a capital, but not an all-caps keyword such as BREAK."""
+    words = text.split()
+    return bool(words) and words[0][:1].isupper() and not (
+        len(words[0]) > 1 and words[0].isupper())
+
+
+def split_prose(prompt):
+    """Split a prompt into its tags and the prose after them.
+
+    Returns (tags, separator, prose), which join back to the prompt. The
+    prose starts at the first segment that reads as a sentence (sentence
+    punctuation outside brackets, or PROSE_MIN_WORDS words or more). On the
+    same line, it then moves back over phrase-like segments to a capitalised
+    one, so a sentence with commas stays whole; with no capital to go back
+    to, prose after a line break takes its whole line. A prompt of tags
+    only has no prose.
+    """
+    if not isinstance(prompt, str) or not prompt.strip():
+        return prompt, '', ''
+    inside = _prose_brackets(prompt)
+    segments = _prose_segments(prompt, inside)
+    texts = [''.join(' ' if inside[k] else prompt[k]
+                     for k in range(a, b)).strip()
+             for a, b, _ in segments]
+
+    def reads_as_prose(text):
+        if len(text.split()) >= PROSE_MIN_WORDS:
+            return True
+        # Titles such as k-on! or bocchi_the_rock! are tags, not sentences.
+        if '_' in text or (len(text.split()) == 1 and text[-1:] in '!?'):
+            return False
+        return bool(PROSE_SENTENCE_END.search(text))
+
+    first = next((i for i, t in enumerate(texts) if reads_as_prose(t)), None)
+    if first is None:
+        return prompt, '', ''
+
+    line = segments[first][2]
+    begin = first
+    if not _prose_capital(texts[first]):
+        for i in range(first - 1, -1, -1):
+            if segments[i][2] != line or not texts[i]:
+                break
+            if _prose_capital(texts[i]) and len(texts[i].split()) >= 2:
+                begin = i
+                break
+            if _prose_like_tag(texts[i]):
+                break
+        if begin == first and line > 0:
+            # No capital to go back to: the prose takes its whole line.
+            begin = next(j for j, seg in enumerate(segments) if seg[2] == line)
+
+    start = segments[begin][0]
+    # Leading whitespace belongs to the separator, not the prose.
+    while start < len(prompt) and prompt[start].isspace():
+        start += 1
+    # The tags end with the last non-empty segment, so a trailing comma
+    # goes to the separator.
+    tags_end = next((segments[i][1] for i in range(begin - 1, -1, -1)
+                     if prompt[segments[i][0]:segments[i][1]].strip()), 0)
+    tags = prompt[:tags_end]
+    if not tags.strip():
+        return '', '', prompt[start:]
+    return tags, prompt[tags_end:start], prompt[start:]
+
+
+def join_prose(tags, separator, prose):
+    """Put the prose back after the (changed) tags."""
+    if not prose:
+        return tags
+    if isinstance(tags, list):
+        return [join_prose(item, separator, prose) for item in tags]
+    tags = (tags or '').rstrip().rstrip(',').rstrip()
+    if not tags:
+        return prose
+    if separator.strip(' \t,') == '' and '\n' not in separator:
+        separator = ', '
+    return tags + separator + prose
+
+
 def normalize_prompt(prompt):
     """Normalize prompt formatting to use ', ' between tags."""
 
@@ -2832,15 +2993,6 @@ class Script(scripts.Script):
                 elem_id=self.elem_id('ra_booru'),
             )
 
-            max_pages = gr.Slider(
-                label="Max Pages",
-                info="Posts are normally drawn at random from the whole search; pages are used only when the tags set their own order (sort:/order:) or a random draw isn't possible",
-                minimum=1,
-                maximum=100,
-                value=saved_slider('max_pages', 100, 1, 100),
-                step=1
-            )
-
             gr.Markdown("""## Post""")
 
             post_id = gr.Textbox(
@@ -2881,7 +3033,6 @@ class Script(scripts.Script):
 
             only_poses = gr.Checkbox(
                 label="Only poses (strip appearance, character, copyright & artist tags)",
-                info="Names come from booru tag categories on Danbooru/AIBooru and from Danbooru's top-name list on Gelbooru",
                 value=saved_value('only_poses', False)
             )
 
@@ -2892,7 +3043,6 @@ class Script(scripts.Script):
 
             replace_clothing = gr.Checkbox(
                 label="Replace stripped clothing with my own",
-                info="Each stripped top, bottom, dress, legwear, shoes, headwear, gloves or accessory is swapped for one of your tags of the same kind; if none fits a stripped top/bottom/dress, a random one of your tags is used",
                 value=saved_value('replace_clothing', False),
                 visible=bool(saved_value('strip_clothing', False))
             )
@@ -2908,13 +3058,11 @@ class Script(scripts.Script):
 
             names_all_boorus = gr.Checkbox(
                 label="Experimental: strip Danbooru name list on every booru",
-                info="With Only poses, also removes Danbooru's ~35k most-used character, copyright and artist names on boorus other than Gelbooru",
                 value=saved_value('names_all_boorus', False)
             )
 
             skip_prompt_tags = gr.Checkbox(
                 label="Skip tags already in prompt",
-                info="Leave out fetched tags you already typed, e.g. blue_hair when the prompt has (blue hair:1.2)",
                 value=saved_value('skip_prompt_tags', False)
             )
 
@@ -2928,10 +3076,9 @@ class Script(scripts.Script):
                 value=saved_value('same_prompt', False)
             )
 
-            fringe_benefits = gr.Checkbox(
-                label="Fringe Benefits",
-                value=saved_value('fringe_benefits', True),
-                visible=(selected_booru == 'gelbooru')
+            prose_mode = gr.Checkbox(
+                label="Prose mode",
+                value=saved_value('prose_mode', False)
             )
 
             # API credentials for boorus that take a key and user ID
@@ -2994,6 +3141,14 @@ class Script(scripts.Script):
                 step=1
             )
 
+            max_pages = gr.Slider(
+                label="Max Pages",
+                minimum=1,
+                maximum=100,
+                value=saved_slider('max_pages', 100, 1, 100),
+                step=1
+            )
+
             change_background = gr.Radio(
                 [
                     "Don't Change",
@@ -3035,14 +3190,6 @@ class Script(scripts.Script):
                 mature_rating
             )
 
-            # display fringe benefits checkbox if gelbooru is selected
-
-            booru.input(
-                show_fringe_benefits,
-                booru,
-                fringe_benefits
-            )
-
             gr.Markdown("""\n---\n""")
             with gr.Group():
 
@@ -3078,7 +3225,6 @@ class Script(scripts.Script):
 
             use_cache = gr.Checkbox(
                 label="Use cache",
-                info="Reuse booru API replies for an hour (faster, but repeats the same pages)",
                 value=saved_value('use_cache', True)
             )
 
@@ -3131,7 +3277,6 @@ class Script(scripts.Script):
             max_pages,
             change_dash,
             same_prompt,
-            fringe_benefits,
             remove_tags,
             use_img2img,
             denoising,
@@ -3153,6 +3298,7 @@ class Script(scripts.Script):
             clothing_tags,
             names_all_boorus,
             skip_prompt_tags,
+            prose_mode,
             api_key,
             user_id,
             save_credentials,
@@ -3208,7 +3354,7 @@ class Script(scripts.Script):
             for name in state_names:
                 widget = state_controls[name]
                 if name not in state and name not in (
-                    'booru', 'mature_rating', 'fringe_benefits'
+                    'booru', 'mature_rating'
                 ):
                     results.append(gr.update())
                     continue
@@ -3243,11 +3389,7 @@ class Script(scripts.Script):
                     if not isinstance(value, str):
                         value = getattr(widget, 'value', '') or ''
 
-                if name == 'fringe_benefits':
-                    results.append(gr.update(
-                        value=value, visible=(current_booru == 'gelbooru')
-                    ))
-                elif name in ('replace_clothing', 'clothing_tags'):
+                if name in ('replace_clothing', 'clothing_tags'):
                     # Shown only under Strip clothing (and Replace, for the box).
                     shown = state.get('strip_clothing') is True and (
                         name == 'replace_clothing'
@@ -3288,6 +3430,7 @@ class Script(scripts.Script):
         return orientation_size(*img.size)
 
     @clear_ranbooru_progress_on_error
+    @keep_prose
     def before_process(
         self,
         p,
@@ -3298,7 +3441,6 @@ class Script(scripts.Script):
         max_pages,
         change_dash,
         same_prompt,
-        fringe_benefits,
         remove_tags,
         use_img2img,
         denoising,
@@ -3320,6 +3462,7 @@ class Script(scripts.Script):
         clothing_tags,
         names_all_boorus,
         skip_prompt_tags,
+        prose_mode,
         api_key,
         user_id,
         save_credentials,
@@ -3359,7 +3502,6 @@ class Script(scripts.Script):
             # Initialize APIs
             booru_apis = {
                 'gelbooru': Gelbooru(
-                    fringe_benefits,
                     booru_api_key if booru == 'gelbooru' else None,
                     booru_user_id if booru == 'gelbooru' else None
                 ),
@@ -3990,7 +4132,6 @@ class Script(scripts.Script):
         max_pages,
         change_dash,
         same_prompt,
-        fringe_benefits,
         remove_tags,
         use_img2img,
         denoising,
@@ -4012,6 +4153,7 @@ class Script(scripts.Script):
         clothing_tags,
         names_all_boorus,
         skip_prompt_tags,
+        prose_mode,
         api_key,
         user_id,
         save_credentials,

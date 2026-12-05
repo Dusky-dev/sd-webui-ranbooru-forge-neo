@@ -34,9 +34,9 @@ Gelbooru (since June 2025) and Rule34 require an API key and user ID; e621 works
 - **Shuffle Tags**: This shuffle the tags before adding them to the text.
 - **Only poses**: Removes appearance tags (hair, eyes, skin, body traits) plus character, copyright and artist names, keeping pose, expression and composition tags. **Strip clothing & accessories** also removes outfits and accessories, and **Replace stripped clothing with my own** puts your own clothing tags in their place, matched by kind (top, bottom, dress, shoes, ...). See [usage.md](usage.md#only-poses) for what each booru supports.
 - **Skip tags already in prompt** (off by default): Leaves out fetched tags you already typed. Weights and attention brackets are ignored, so `(blue hair:1.2)` in your prompt skips a fetched `blue_hair`; LoRA tags are ignored.
+- **Prose mode** (off by default): For prompts written as tags followed by prose. The fetched tags go after your tags and before your prose, and the prose is left exactly as typed; Limit/Max Tags and the other tag options then count and change your tags only. See [usage.md](usage.md#prose-mode) for how the prose is found.
 - **Convert** "\_" to Spaces": This convert \_ to spaces in the tags.
 - **Use the same prompt for all images**: This use the same prompt for all the generated images in the same batch. If not selected, each image will have a different prompt.
-- **Fringe Benefits**: This option is available only for Gelbooru and enables all the hidden content available on the website. This is equivalent to enabling the "Display all site content" flag in the Gelbooru website settings.
 - **Limit Tags**: This limits the number of tags to use in percentage of the original tags. For example, if you set it to 50, it will use only half of the tags.
 - **Max Tags**: This limits the number of tags to use.
 - **Change Background**: This tries to change the background of the parsed tags by adding or removing specific tags
@@ -61,6 +61,7 @@ Also check my article on [CivitAI](https://civitai.com/articles/3357/ranbooru-th
 - Send to ControlNet now targets Forge Neo's built-in ControlNet.
 - Use img2img works with Batch count above 1 (one img2img pass per batch); Gelbooru uses `sort:random`; Use cache only caches Ranbooru's booru requests; AIBooru supports post IDs; new Skip tags already in prompt option.
 - Use img2img downloads Gelbooru images again (Gelbooru's hotlink protection had served a web page in their place).
+- Prose mode; setting descriptions show when you hover over a setting's title; Gelbooru always shows all site content (the Fringe Benefits option was removed); Max Pages sits with the other sliders.
 - Random posts come from the whole search on every booru (on Danbooru when a tag slot is free), not one random page. Use img2img: the throwaway pass is small and no longer saved or upscaled by Hires fix; smaller image copies are downloaded when big enough; a failed download is replaced by another post instead of shifting images onto other posts' prompts. Removed yande.re.
 
 ### 1.2
