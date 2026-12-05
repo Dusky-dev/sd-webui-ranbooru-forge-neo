@@ -129,7 +129,6 @@ RANBOORU_STATE_FIELDS = (
     'max_pages',
     'change_dash',
     'same_prompt',
-    'fringe_benefits',
     'remove_tags',
     'use_img2img',
     'denoising',
@@ -1221,10 +1220,6 @@ def get_available_ratings(booru):
     )
 
 
-def show_fringe_benefits(booru):
-    return gr.update(visible=(booru == 'gelbooru'))
-
-
 def check_exception(booru, parameters):
     tags = parameters.get('tags')
 
@@ -1333,7 +1328,7 @@ class BooruHTTP:
                     backend='sqlite',
                     expire_after=3600,
                     ignored_parameters=CACHE_IGNORED_PARAMETERS,
-                    # Gelbooru's Fringe Benefits cookie changes the results.
+                    # Gelbooru's fringeBenefits cookie changes the results.
                     match_headers=['Cookie'],
                     filter_fn=cacheable_reply,
                 )
@@ -1583,7 +1578,7 @@ class Gelbooru(Booru):
     # Referer to hotlink.php, which serves the post's HTML page.
     image_referer = 'https://gelbooru.com/'
 
-    def __init__(self, fringe_benefits, api_key=None, user_id=None):
+    def __init__(self, api_key=None, user_id=None):
         super().__init__(
             'gelbooru',
             (
@@ -1592,7 +1587,6 @@ class Gelbooru(Booru):
                 f'&json=1&limit={POST_AMOUNT}'
             )
         )
-        self.fringeBenefits = fringe_benefits
         self.api_key = api_key
         self.user_id = user_id
         self.headers = {'User-Agent': 'Ranbooru-Forge-Neo/1.0'}
@@ -1607,7 +1601,9 @@ class Gelbooru(Booru):
             {'api_key': self.api_key, 'user_id': self.user_id}
             if self.api_key and self.user_id else None
         )
-        cookies = {'fringeBenefits': 'yup'} if self.fringeBenefits else None
+        # Always show all of Gelbooru's content (its "Display all site
+        # content" setting); Mature Rating does the filtering.
+        cookies = {'fringeBenefits': 'yup'}
 
         for attempt in range(3):
             try:
@@ -2928,12 +2924,6 @@ class Script(scripts.Script):
                 value=saved_value('same_prompt', False)
             )
 
-            fringe_benefits = gr.Checkbox(
-                label="Fringe Benefits",
-                value=saved_value('fringe_benefits', True),
-                visible=(selected_booru == 'gelbooru')
-            )
-
             # API credentials for boorus that take a key and user ID
             with gr.Group(
                 visible=(selected_booru in CREDENTIAL_BOORUS)
@@ -3035,14 +3025,6 @@ class Script(scripts.Script):
                 mature_rating
             )
 
-            # display fringe benefits checkbox if gelbooru is selected
-
-            booru.input(
-                show_fringe_benefits,
-                booru,
-                fringe_benefits
-            )
-
             gr.Markdown("""\n---\n""")
             with gr.Group():
 
@@ -3131,7 +3113,6 @@ class Script(scripts.Script):
             max_pages,
             change_dash,
             same_prompt,
-            fringe_benefits,
             remove_tags,
             use_img2img,
             denoising,
@@ -3208,7 +3189,7 @@ class Script(scripts.Script):
             for name in state_names:
                 widget = state_controls[name]
                 if name not in state and name not in (
-                    'booru', 'mature_rating', 'fringe_benefits'
+                    'booru', 'mature_rating'
                 ):
                     results.append(gr.update())
                     continue
@@ -3243,11 +3224,7 @@ class Script(scripts.Script):
                     if not isinstance(value, str):
                         value = getattr(widget, 'value', '') or ''
 
-                if name == 'fringe_benefits':
-                    results.append(gr.update(
-                        value=value, visible=(current_booru == 'gelbooru')
-                    ))
-                elif name in ('replace_clothing', 'clothing_tags'):
+                if name in ('replace_clothing', 'clothing_tags'):
                     # Shown only under Strip clothing (and Replace, for the box).
                     shown = state.get('strip_clothing') is True and (
                         name == 'replace_clothing'
@@ -3298,7 +3275,6 @@ class Script(scripts.Script):
         max_pages,
         change_dash,
         same_prompt,
-        fringe_benefits,
         remove_tags,
         use_img2img,
         denoising,
@@ -3359,7 +3335,6 @@ class Script(scripts.Script):
             # Initialize APIs
             booru_apis = {
                 'gelbooru': Gelbooru(
-                    fringe_benefits,
                     booru_api_key if booru == 'gelbooru' else None,
                     booru_user_id if booru == 'gelbooru' else None
                 ),
@@ -3990,7 +3965,6 @@ class Script(scripts.Script):
         max_pages,
         change_dash,
         same_prompt,
-        fringe_benefits,
         remove_tags,
         use_img2img,
         denoising,

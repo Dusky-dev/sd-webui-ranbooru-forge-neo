@@ -79,7 +79,7 @@ class GelbooruResponseTests(unittest.TestCase):
             "time": types.SimpleNamespace(sleep=self.sleeps.append),
         }
         exec(self.isolated_module, self.namespace)
-        self.adapter = self.namespace["Gelbooru"](False)
+        self.adapter = self.namespace["Gelbooru"]()
 
     def test_valid_response(self):
         self.requests.responses = [posts_result(6003)]
@@ -111,7 +111,7 @@ class GelbooruResponseTests(unittest.TestCase):
         self.assertNotIn("sort:random", self.requests.calls[1][0])
 
     def test_401_auth_error_and_no_credentials_in_exception(self):
-        self.adapter = self.namespace["Gelbooru"](False, "super-secret-key", "12345")
+        self.adapter = self.namespace["Gelbooru"]("super-secret-key", "12345")
         self.requests.responses = [Response(status=401, text="API key super-secret-key")]
         with self.assertRaisesRegex(RuntimeError, "HTTP 401") as caught:
             self.adapter.get_data("", 1)
@@ -142,7 +142,7 @@ class GelbooruResponseTests(unittest.TestCase):
             self.adapter.get_data("&tags=landscape", 1)
 
     def test_authenticated_html_explains_search_restrictions_without_secrets(self):
-        self.adapter = self.namespace["Gelbooru"](False, "secret-abc", "uid-456")
+        self.adapter = self.namespace["Gelbooru"]("secret-abc", "uid-456")
         challenge = Response(status=200, text="<html>Challenge</html>",
                              content_type="text/html", invalid_json=True)
         self.requests.responses = [challenge, challenge]
@@ -153,7 +153,7 @@ class GelbooruResponseTests(unittest.TestCase):
         self.assertIn("Max pages = 1", str(caught.exception))
 
     def test_authenticated_401_reports_rejected_pair_without_secret(self):
-        self.adapter = self.namespace["Gelbooru"](False, "secret-abc", "uid-456")
+        self.adapter = self.namespace["Gelbooru"]("secret-abc", "uid-456")
         self.requests.responses = [Response(status=401)]
         with self.assertRaisesRegex(RuntimeError, "even though an API key and user ID") as caught:
             self.adapter.get_data("&tags=landscape", 1)
@@ -282,7 +282,7 @@ class GelbooruResponseTests(unittest.TestCase):
         self.assertEqual(len(self.requests.calls), 2)
 
     def test_logging_does_not_expose_credentials_or_response_body(self):
-        self.adapter = self.namespace["Gelbooru"](False, "my-SUPER-secret-key", "UID-123")
+        self.adapter = self.namespace["Gelbooru"]("my-SUPER-secret-key", "UID-123")
         self.namespace["random"].randrange = lambda count: 1
         self.requests.responses = [
             posts_result(count=250),
@@ -375,7 +375,7 @@ class GelbooruResponseTests(unittest.TestCase):
         self.assertIn("&id=12345", self.requests.calls[0][0])
 
     def test_fringe_benefits_cookie(self):
-        self.adapter = self.namespace["Gelbooru"](True)
+        self.adapter = self.namespace["Gelbooru"]()
         self.requests.responses = [posts_result()]
         self.adapter.get_data("", 1)
         self.assertEqual(self.requests.calls[0][1]["cookies"], {"fringeBenefits": "yup"})

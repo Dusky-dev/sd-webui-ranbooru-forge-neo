@@ -310,7 +310,7 @@ class ForgeHarnessTests(unittest.TestCase):
         demo, controls = self.ui[False]
         booru = controls[self.param_names('before_process').index('booru')]
         handlers = self.handlers_for(demo, booru)
-        self.assertGreaterEqual(len(handlers), 3)
+        self.assertGreaterEqual(len(handlers), 2)  # ratings, credentials
         for value in ('gelbooru', 'safebooru', 'rule34', 'e621', 'danbooru'):
             for handler in handlers:
                 result = handler.fn(value)
@@ -325,7 +325,8 @@ class ForgeHarnessTests(unittest.TestCase):
         self.assertEqual(len(restore), 1)
         old = {'tabs': {'txt2img': {'booru': 'rule34', 'enabled': True, 'max_pages': 7,
                                     'lora_enabled': True, 'chaos_mode': 'Chaos',
-                                    'use_deepbooru': True, 'mature_rating': 'Explicit'}}}
+                                    'use_deepbooru': True, 'fringe_benefits': False,
+                                    'mature_rating': 'Explicit'}}}
         with open(self.state_file, 'w', encoding='utf-8') as handle:
             json.dump(old, handle)
         with mock.patch('sys.stdout', new=io.StringIO()):
