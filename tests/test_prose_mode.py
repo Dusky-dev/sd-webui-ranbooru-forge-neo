@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / 'scripts' / 'ranbooru.py'
-FUNCTIONS = {'_prose_segments', '_outside_brackets', 'split_prose', 'join_prose'}
+FUNCTIONS = {'_prose_brackets', '_prose_segments', '_prose_like_tag', '_prose_capital',
+             'split_prose', 'join_prose'}
 
 
 def load_helpers():
@@ -77,6 +78,37 @@ class SplitProseTests(unittest.TestCase):
         self.assertEqual(tags, '1girl')
         self.assertEqual(prose, 'The (red:1.2) car, parked outside, gleams.\n\nIt is late.')
         self.assertRoundTrip(prompt)
+
+    def test_stray_brackets_are_plain_text(self):
+        self.assertEqual(split('1girl, >_<, solo, She waves at you.'),
+                         ('1girl, >_<, solo', ', ', 'She waves at you.'))
+        self.assertEqual(split('1girl, <3, :(, She cries.'),
+                         ('1girl, <3, :(', ', ', 'She cries.'))
+        # An unclosed bracket can't hide prose on the next line.
+        self.assertEqual(split('1girl, (smile\nshe waves at you.'),
+                         ('1girl, (smile', '\n', 'she waves at you.'))
+
+    def test_punctuation_tags_are_not_sentences(self):
+        for prompt in ('1girl, ?, solo', '1girl, !?, ..., solo', 'spoken_ellipsis, ...'):
+            self.assertEqual(split(prompt), (prompt, '', ''))
+
+    def test_keywords_are_not_capitals(self):
+        self.assertEqual(split('1girl, solo BREAK, the sun, warm, shines.'),
+                         ('1girl, solo BREAK, the sun, warm', ', ', 'shines.'))
+        self.assertEqual(split('1girl BREAK\nthe sun, warm, shines.'),
+                         ('1girl BREAK', '\n', 'the sun, warm, shines.'))
+
+    def test_tags_stop_the_walk_back(self):
+        # A capitalised name is not taken as the start of the sentence when
+        # a tag sits between it and the prose.
+        self.assertEqual(split('1girl, Hatsune Miku, solo, she sings loudly.'),
+                         ('1girl, Hatsune Miku, solo', ', ', 'she sings loudly.'))
+        # Known limit: right before a lowercase sentence, the name is taken
+        # as its start. A line break before the prose avoids this.
+        self.assertEqual(split('1girl, Hatsune Miku, she sings loudly.'),
+                         ('1girl', ', ', 'Hatsune Miku, she sings loudly.'))
+        self.assertEqual(split('1girl, Hatsune Miku\nshe sings loudly.'),
+                         ('1girl, Hatsune Miku', '\n', 'she sings loudly.'))
 
     def test_round_trips(self):
         for prompt in ('a, b, C d e. f', '(x, y), z w v u t s', 'x\n\n  Y is here.'):

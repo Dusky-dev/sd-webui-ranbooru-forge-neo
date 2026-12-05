@@ -2697,26 +2697,48 @@ def limit_prompt_tags(prompt, limit_tags, mode):
 
     return ', '.join(clean_prompt)
 
-PROSE_OPEN = '([{<'
-PROSE_CLOSE = ')]}>'
+PROSE_PAIRS = {'(': ')', '[': ']', '{': '}', '<': '>'}
 PROSE_MIN_WORDS = 6
-PROSE_SENTENCE_END = re.compile(r'[.!?]+(?:\s|$)')
+# Sentence punctuation after a word, so "1.2" and tags such as "?" or
+# "..." don't count.
+PROSE_SENTENCE_END = re.compile(r'\w[)\]"\'*]*[.!?]+(?=\s|$)')
 
 
-def _prose_segments(prompt):
+def _prose_brackets(prompt):
+    """For each character, whether it is inside a matched bracket pair.
+
+    Pairs are matched within one line only, and a bracket without its
+    partner (">_<", "<3", ":(") is plain text, so it can't hide the rest
+    of the prompt.
+    """
+    inside = [False] * len(prompt)
+    stack = []
+    for index, char in enumerate(prompt):
+        if char == '\n':
+            stack = []
+        elif char in PROSE_PAIRS:
+            stack.append(index)
+        elif char in PROSE_PAIRS.values():
+            for depth in range(len(stack) - 1, -1, -1):
+                if PROSE_PAIRS[prompt[stack[depth]]] == char:
+                    start = stack[depth]
+                    del stack[depth:]
+                    for k in range(start, index + 1):
+                        inside[k] = True
+                    break
+    return inside
+
+
+def _prose_segments(prompt, inside):
     """Split a prompt at commas and line breaks outside brackets.
 
     Returns (start, end, line) for each segment, where line counts the
     line breaks before it. Weights such as (red hoodie:1.2) and LoRA tags
     such as <lora:name:0.8> stay whole.
     """
-    segments, depth, line, start = [], 0, 0, 0
+    segments, line, start = [], 0, 0
     for index, char in enumerate(prompt):
-        if char in PROSE_OPEN:
-            depth += 1
-        elif char in PROSE_CLOSE:
-            depth = max(0, depth - 1)
-        elif depth == 0 and char in ',\n':
+        if char in ',\n' and not inside[index]:
             segments.append((start, index, line))
             if char == '\n':
                 line += 1
@@ -2725,18 +2747,16 @@ def _prose_segments(prompt):
     return segments
 
 
-def _outside_brackets(text):
-    """text with bracketed parts blanked out."""
-    out, depth = [], 0
-    for char in text:
-        if char in PROSE_OPEN:
-            depth += 1
-        elif char in PROSE_CLOSE:
-            depth = max(0, depth - 1)
-            out.append(' ')
-            continue
-        out.append(' ' if depth else char)
-    return ''.join(out)
+def _prose_like_tag(text):
+    """A segment that reads as a tag: one word, or with an underscore."""
+    return '_' in text or len(text.split()) < 2
+
+
+def _prose_capital(text):
+    """Starts with a capital, but not an all-caps keyword such as BREAK."""
+    words = text.split()
+    return bool(words) and words[0][:1].isupper() and not (
+        len(words[0]) > 1 and words[0].isupper())
 
 
 def split_prose(prompt):
@@ -2744,15 +2764,19 @@ def split_prose(prompt):
 
     Returns (tags, separator, prose), which join back to the prompt. The
     prose starts at the first segment that reads as a sentence (sentence
-    punctuation outside brackets, or PROSE_MIN_WORDS words or more). It is
-    moved back to the last capitalised segment before it on the same line,
-    so a sentence with commas stays whole, or else, after a line break, to
-    the start of that line. A prompt of tags only has no prose.
+    punctuation outside brackets, or PROSE_MIN_WORDS words or more). On the
+    same line, it then moves back over phrase-like segments to a capitalised
+    one, so a sentence with commas stays whole; with no capital to go back
+    to, prose after a line break takes its whole line. A prompt of tags
+    only has no prose.
     """
     if not isinstance(prompt, str) or not prompt.strip():
         return prompt, '', ''
-    segments = _prose_segments(prompt)
-    texts = [_outside_brackets(prompt[a:b]).strip() for a, b, _ in segments]
+    inside = _prose_brackets(prompt)
+    segments = _prose_segments(prompt, inside)
+    texts = [''.join(' ' if inside[k] else prompt[k]
+                     for k in range(a, b)).strip()
+             for a, b, _ in segments]
 
     def reads_as_prose(text):
         return bool(PROSE_SENTENCE_END.search(text)
@@ -2764,15 +2788,18 @@ def split_prose(prompt):
 
     line = segments[first][2]
     begin = first
-    for i in range(first, -1, -1):
-        if segments[i][2] != line:
-            break
-        if texts[i][:1].isupper():
-            begin = i
-            break
-    if begin == first and not texts[first][:1].isupper() and line > 0:
-        # No capital to go back to: the prose takes its whole line.
-        begin = next(j for j, seg in enumerate(segments) if seg[2] == line)
+    if not _prose_capital(texts[first]):
+        for i in range(first - 1, -1, -1):
+            if segments[i][2] != line or not texts[i]:
+                break
+            if _prose_capital(texts[i]) and len(texts[i].split()) >= 2:
+                begin = i
+                break
+            if _prose_like_tag(texts[i]):
+                break
+        if begin == first and line > 0:
+            # No capital to go back to: the prose takes its whole line.
+            begin = next(j for j, seg in enumerate(segments) if seg[2] == line)
 
     start = segments[begin][0]
     # Leading whitespace belongs to the separator, not the prose.
