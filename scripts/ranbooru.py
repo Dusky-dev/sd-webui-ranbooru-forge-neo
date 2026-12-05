@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 from functools import wraps
+import inspect
 
 from modules.processing import (
     process_images,
@@ -150,6 +151,7 @@ RANBOORU_STATE_FIELDS = (
     'clothing_tags',
     'names_all_boorus',
     'skip_prompt_tags',
+    'prose_mode',
     'save_credentials',
 )
 
@@ -318,6 +320,33 @@ def clear_ranbooru_progress_on_error(callback):
         except Exception:
             clear_ranbooru_progress()
             raise
+    return wrapped
+
+
+def keep_prose(callback):
+    """Prose mode: Ranbooru sees only the tags at the start of the prompt.
+
+    The prose after them is put back unchanged when before_process ends,
+    also when it fails (Forge reports the error and still generates), so
+    Limit/Max tags, tag skipping and comma clean-up never touch it.
+    """
+    names = list(inspect.signature(callback).parameters)[2:]
+
+    @wraps(callback)
+    def wrapped(self, p, *args, **kwargs):
+        options = dict(zip(names, args), **kwargs)
+        prose = ''
+        if options.get('enabled') and options.get('prose_mode'):
+            tags, separator, prose = split_prose(p.prompt)
+            if prose:
+                p.prompt = tags
+                print(f'[Ranbooru] Prose mode: {len(prose)} characters of prose kept as typed')
+        try:
+            return callback(self, p, *args, **kwargs)
+        finally:
+            if prose:
+                p.prompt = join_prose(p.prompt, separator, prose)
+
     return wrapped
 
 
@@ -2668,6 +2697,111 @@ def limit_prompt_tags(prompt, limit_tags, mode):
 
     return ', '.join(clean_prompt)
 
+PROSE_OPEN = '([{<'
+PROSE_CLOSE = ')]}>'
+PROSE_MIN_WORDS = 6
+PROSE_SENTENCE_END = re.compile(r'[.!?]+(?:\s|$)')
+
+
+def _prose_segments(prompt):
+    """Split a prompt at commas and line breaks outside brackets.
+
+    Returns (start, end, line) for each segment, where line counts the
+    line breaks before it. Weights such as (red hoodie:1.2) and LoRA tags
+    such as <lora:name:0.8> stay whole.
+    """
+    segments, depth, line, start = [], 0, 0, 0
+    for index, char in enumerate(prompt):
+        if char in PROSE_OPEN:
+            depth += 1
+        elif char in PROSE_CLOSE:
+            depth = max(0, depth - 1)
+        elif depth == 0 and char in ',\n':
+            segments.append((start, index, line))
+            if char == '\n':
+                line += 1
+            start = index + 1
+    segments.append((start, len(prompt), line))
+    return segments
+
+
+def _outside_brackets(text):
+    """text with bracketed parts blanked out."""
+    out, depth = [], 0
+    for char in text:
+        if char in PROSE_OPEN:
+            depth += 1
+        elif char in PROSE_CLOSE:
+            depth = max(0, depth - 1)
+            out.append(' ')
+            continue
+        out.append(' ' if depth else char)
+    return ''.join(out)
+
+
+def split_prose(prompt):
+    """Split a prompt into its tags and the prose after them.
+
+    Returns (tags, separator, prose), which join back to the prompt. The
+    prose starts at the first segment that reads as a sentence (sentence
+    punctuation outside brackets, or PROSE_MIN_WORDS words or more). It is
+    moved back to the last capitalised segment before it on the same line,
+    so a sentence with commas stays whole, or else, after a line break, to
+    the start of that line. A prompt of tags only has no prose.
+    """
+    if not isinstance(prompt, str) or not prompt.strip():
+        return prompt, '', ''
+    segments = _prose_segments(prompt)
+    texts = [_outside_brackets(prompt[a:b]).strip() for a, b, _ in segments]
+
+    def reads_as_prose(text):
+        return bool(PROSE_SENTENCE_END.search(text)
+                    or len(text.split()) >= PROSE_MIN_WORDS)
+
+    first = next((i for i, t in enumerate(texts) if reads_as_prose(t)), None)
+    if first is None:
+        return prompt, '', ''
+
+    line = segments[first][2]
+    begin = first
+    for i in range(first, -1, -1):
+        if segments[i][2] != line:
+            break
+        if texts[i][:1].isupper():
+            begin = i
+            break
+    if begin == first and not texts[first][:1].isupper() and line > 0:
+        # No capital to go back to: the prose takes its whole line.
+        begin = next(j for j, seg in enumerate(segments) if seg[2] == line)
+
+    start = segments[begin][0]
+    # Leading whitespace belongs to the separator, not the prose.
+    while start < len(prompt) and prompt[start].isspace():
+        start += 1
+    # The tags end with the last non-empty segment, so a trailing comma
+    # goes to the separator.
+    tags_end = next((segments[i][1] for i in range(begin - 1, -1, -1)
+                     if prompt[segments[i][0]:segments[i][1]].strip()), 0)
+    tags = prompt[:tags_end]
+    if not tags.strip():
+        return '', '', prompt[start:]
+    return tags, prompt[tags_end:start], prompt[start:]
+
+
+def join_prose(tags, separator, prose):
+    """Put the prose back after the (changed) tags."""
+    if not prose:
+        return tags
+    if isinstance(tags, list):
+        return [join_prose(item, separator, prose) for item in tags]
+    tags = (tags or '').rstrip().rstrip(',').rstrip()
+    if not tags:
+        return prose
+    if separator.strip(' \t,') == '' and '\n' not in separator:
+        separator = ', '
+    return tags + separator + prose
+
+
 def normalize_prompt(prompt):
     """Normalize prompt formatting to use ', ' between tags."""
 
@@ -2911,6 +3045,11 @@ class Script(scripts.Script):
                 value=saved_value('same_prompt', False)
             )
 
+            prose_mode = gr.Checkbox(
+                label="Prose mode",
+                value=saved_value('prose_mode', False)
+            )
+
             # API credentials for boorus that take a key and user ID
             with gr.Group(
                 visible=(selected_booru in CREDENTIAL_BOORUS)
@@ -3128,6 +3267,7 @@ class Script(scripts.Script):
             clothing_tags,
             names_all_boorus,
             skip_prompt_tags,
+            prose_mode,
             api_key,
             user_id,
             save_credentials,
@@ -3259,6 +3399,7 @@ class Script(scripts.Script):
         return orientation_size(*img.size)
 
     @clear_ranbooru_progress_on_error
+    @keep_prose
     def before_process(
         self,
         p,
@@ -3290,6 +3431,7 @@ class Script(scripts.Script):
         clothing_tags,
         names_all_boorus,
         skip_prompt_tags,
+        prose_mode,
         api_key,
         user_id,
         save_credentials,
@@ -3980,6 +4122,7 @@ class Script(scripts.Script):
         clothing_tags,
         names_all_boorus,
         skip_prompt_tags,
+        prose_mode,
         api_key,
         user_id,
         save_credentials,

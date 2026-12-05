@@ -30,6 +30,8 @@
             "Leave out fetched tags you already typed, e.g. blue_hair when the prompt has (blue hair:1.2)",
         "Convert \"_\" to spaces": "Write fetched tags with spaces, e.g. blue hair instead of blue_hair",
         "Use same prompt for all images": "Fetch one post and use its tags for every image in the batch",
+        "Prose mode":
+            "Put the fetched tags after your tags and before your prose, and leave the prose as typed (Limit/Max tags count only the tags). The prose starts at the first sentence; start it on a new line to be sure",
         "Limit tags": "Keep this share of the tags, dropping from the end",
         "Max tags": "Keep at most this many tags, dropping from the end",
         "Max Pages":

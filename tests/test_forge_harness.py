@@ -414,6 +414,47 @@ class ForgeHarnessTests(unittest.TestCase):
                              expect_removed, fetched)
             self.assertIn('sitting', fetched)
 
+    def test_prose_mode_keeps_prose_after_the_tags(self):
+        script = self.rb.Script()
+        prose = 'A girl, smiling softly, stands in the rain.  Puddles shine.'
+
+        def run(prompt, **overrides):
+            p = self.processing(1, 1)
+            p.prompt = prompt
+            with mock.patch.object(self.rb.requests, 'get', side_effect=fake_get), \
+                    mock.patch('sys.stdout', new=io.StringIO()):
+                script.before_process(p, *self.values(**overrides))
+            return p.prompt
+
+        prompt = run(f'masterpiece, 1girl, {prose}', prose_mode=True, max_tags=4)
+        tags, _, kept = prompt.partition(', A girl')
+        self.assertEqual('A girl' + kept, prose)
+        self.assertTrue(tags.startswith('masterpiece, 1girl, '), tags)
+        self.assertEqual(len(tags.split(', ')), 4)  # Max tags: the tags only
+        self.assertIn('solo', tags)
+        with open(self.state_file, encoding='utf-8') as handle:
+            self.assertIs(json.load(handle)['tabs']['txt2img']['prose_mode'], True)
+
+        # A line break before the prose is kept.
+        prompt = run('masterpiece,\nthe sun, warm, shines.', prose_mode=True)
+        self.assertTrue(prompt.endswith(',\nthe sun, warm, shines.'), prompt)
+        self.assertIn('sitting', prompt.split('\n')[0])
+
+        # Off: the fetched tags go after the prose, as before.
+        prompt = run(f'masterpiece, {prose}', prose_mode=False)
+        self.assertFalse(prompt.endswith(prose), prompt)
+
+        # A failed search still leaves the prose in the prompt.
+        def failing_get(url, *args, **kwargs):
+            raise self.rb.requests.exceptions.ConnectionError('offline')
+        p = self.processing(1, 1)
+        p.prompt = f'masterpiece, {prose}'
+        with mock.patch.object(self.rb.requests, 'get', side_effect=failing_get), \
+                mock.patch('sys.stdout', new=io.StringIO()):
+            with self.assertRaises(Exception):
+                script.before_process(p, *self.values(prose_mode=True))
+        self.assertEqual(p.prompt, f'masterpiece, {prose}')
+
     def test_replace_stripped_clothing(self):
         script = self.rb.Script()
         tags = '1girl solo white_shirt pleated_skirt sitting'

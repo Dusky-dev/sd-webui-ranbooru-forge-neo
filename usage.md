@@ -39,6 +39,16 @@ You can use the prompt plus the original image of the random booru pictures to c
 
 ## Additional Modes
 These can be used with the Basic Search and img2img examples.
+### Prose mode
+Enable `Prose mode` when your prompt is tags followed by prose. Ranbooru puts the fetched tags after your tags and before the prose, and leaves the prose exactly as you typed it, line breaks and commas included. Limit tags, Max tags, Skip tags already in prompt, Change Background and Change Color work on the tags only.
+
+```
+masterpiece, 1girl, A girl, soaked by the rain, waits at the bus stop.
+→ masterpiece, 1girl, <fetched tags>, A girl, soaked by the rain, waits at the bus stop.
+```
+
+The prose starts at the first part (between commas) that reads as a sentence: it has `.`, `!` or `?` outside brackets, or six words or more. It then moves back to the last part on that line that starts with a capital letter, so a sentence with commas stays whole. To be sure where it starts, put the prose on its own line: after a line break, a lowercase sentence takes its whole line. A prompt with no sentence is all tags, and Prose mode changes nothing. Prompts that start with prose are not supported: the fetched tags always go before it.
+
 ### Only Poses
 Enable `Only poses` to keep the composition of the random posts (pose, action, expression, camera angle, subject count like `1girl`) while removing the tags that describe *who* is in the picture:
 - **Appearance:** hair colour, length and style (`long_hair`, `twintails`, `blunt_bangs`), eyes (`blue_eyes`, `slit_pupils`), skin, body type (`large_breasts`, `muscular`), animal ears, tails, horns, wings and halos, moles, scars and freckles.
