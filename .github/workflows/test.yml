@@ -24,7 +24,7 @@ jobs:
       - name: Run mocked API and progress regression tests
         run: python -m unittest discover -s tests -v
       - name: Check JavaScript syntax
-        run: node --check javascript/ranbooru_progress.js
+        run: node --check javascript/ranbooru_progress.js && node --check javascript/ranbooru_hints.js
       - name: Test progress bar overlay
         run: node tests/test_progress_overlay.js
 

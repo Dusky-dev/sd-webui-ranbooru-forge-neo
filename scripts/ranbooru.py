@@ -2828,15 +2828,6 @@ class Script(scripts.Script):
                 elem_id=self.elem_id('ra_booru'),
             )
 
-            max_pages = gr.Slider(
-                label="Max Pages",
-                info="Posts are normally drawn at random from the whole search; pages are used only when the tags set their own order (sort:/order:) or a random draw isn't possible",
-                minimum=1,
-                maximum=100,
-                value=saved_slider('max_pages', 100, 1, 100),
-                step=1
-            )
-
             gr.Markdown("""## Post""")
 
             post_id = gr.Textbox(
@@ -2877,7 +2868,6 @@ class Script(scripts.Script):
 
             only_poses = gr.Checkbox(
                 label="Only poses (strip appearance, character, copyright & artist tags)",
-                info="Names come from booru tag categories on Danbooru/AIBooru and from Danbooru's top-name list on Gelbooru",
                 value=saved_value('only_poses', False)
             )
 
@@ -2888,7 +2878,6 @@ class Script(scripts.Script):
 
             replace_clothing = gr.Checkbox(
                 label="Replace stripped clothing with my own",
-                info="Each stripped top, bottom, dress, legwear, shoes, headwear, gloves or accessory is swapped for one of your tags of the same kind; if none fits a stripped top/bottom/dress, a random one of your tags is used",
                 value=saved_value('replace_clothing', False),
                 visible=bool(saved_value('strip_clothing', False))
             )
@@ -2904,13 +2893,11 @@ class Script(scripts.Script):
 
             names_all_boorus = gr.Checkbox(
                 label="Experimental: strip Danbooru name list on every booru",
-                info="With Only poses, also removes Danbooru's ~35k most-used character, copyright and artist names on boorus other than Gelbooru",
                 value=saved_value('names_all_boorus', False)
             )
 
             skip_prompt_tags = gr.Checkbox(
                 label="Skip tags already in prompt",
-                info="Leave out fetched tags you already typed, e.g. blue_hair when the prompt has (blue hair:1.2)",
                 value=saved_value('skip_prompt_tags', False)
             )
 
@@ -2981,6 +2968,14 @@ class Script(scripts.Script):
                 label="Max tags",
                 minimum=1,
                 maximum=100,
+                step=1
+            )
+
+            max_pages = gr.Slider(
+                label="Max Pages",
+                minimum=1,
+                maximum=100,
+                value=saved_slider('max_pages', 100, 1, 100),
                 step=1
             )
 
@@ -3060,7 +3055,6 @@ class Script(scripts.Script):
 
             use_cache = gr.Checkbox(
                 label="Use cache",
-                info="Reuse booru API replies for an hour (faster, but repeats the same pages)",
                 value=saved_value('use_cache', True)
             )
 
