@@ -110,6 +110,14 @@ class SplitProseTests(unittest.TestCase):
         self.assertEqual(split('1girl, Hatsune Miku\nshe sings loudly.'),
                          ('1girl, Hatsune Miku', '\n', 'she sings loudly.'))
 
+    def test_titles_ending_in_punctuation_are_tags(self):
+        for prompt in ('1girl, k-on!, blue hair', '1girl, bocchi_the_rock!, solo',
+                       '1girl, haikyuu!!, solo', 'love_live!, 1girl'):
+            self.assertEqual(split(prompt), (prompt, '', ''))
+        # Known limit: a spaced title with ! reads as a sentence.
+        self.assertEqual(split('1girl, love live!, solo'),
+                         ('1girl', ', ', 'love live!, solo'))
+
     def test_round_trips(self):
         for prompt in ('a, b, C d e. f', '(x, y), z w v u t s', 'x\n\n  Y is here.'):
             self.assertRoundTrip(prompt)

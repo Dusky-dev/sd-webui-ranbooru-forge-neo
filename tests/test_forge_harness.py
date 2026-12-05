@@ -440,6 +440,18 @@ class ForgeHarnessTests(unittest.TestCase):
         self.assertTrue(prompt.endswith(',\nthe sun, warm, shines.'), prompt)
         self.assertIn('sitting', prompt.split('\n')[0])
 
+        # A batch with a prompt per image: each keeps the prose.
+        p = self.processing(2, 1)
+        p.prompt = f'masterpiece, {prose}'
+        with mock.patch.object(self.rb.requests, 'get', side_effect=fake_get), \
+                mock.patch('sys.stdout', new=io.StringIO()):
+            script.before_process(p, *self.values(prose_mode=True, same_prompt=False))
+        self.assertIsInstance(p.prompt, list)
+        self.assertEqual(len(p.prompt), 2)
+        for each in p.prompt:
+            self.assertTrue(each.endswith(', ' + prose), each)
+            self.assertIn('sitting', each)
+
         # Off: the fetched tags go after the prose, as before.
         prompt = run(f'masterpiece, {prose}', prose_mode=False)
         self.assertFalse(prompt.endswith(prose), prompt)

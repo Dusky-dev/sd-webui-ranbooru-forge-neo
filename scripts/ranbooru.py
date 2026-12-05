@@ -2779,8 +2779,12 @@ def split_prose(prompt):
              for a, b, _ in segments]
 
     def reads_as_prose(text):
-        return bool(PROSE_SENTENCE_END.search(text)
-                    or len(text.split()) >= PROSE_MIN_WORDS)
+        if len(text.split()) >= PROSE_MIN_WORDS:
+            return True
+        # Titles such as k-on! or bocchi_the_rock! are tags, not sentences.
+        if '_' in text or (len(text.split()) == 1 and text[-1:] in '!?'):
+            return False
+        return bool(PROSE_SENTENCE_END.search(text))
 
     first = next((i for i, t in enumerate(texts) if reads_as_prose(t)), None)
     if first is None:
