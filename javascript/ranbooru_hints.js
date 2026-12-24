@@ -62,7 +62,6 @@
                 const hint = RANBOORU_HINTS[(span.textContent || "").trim()];
                 if (!hint || span.title === hint) continue;
                 span.title = hint;
-                span.classList.add("ranbooru-hint");
                 // A checkbox's box shows the hint as well.
                 const label = span.closest("label");
                 const input = label && label.querySelector("input");

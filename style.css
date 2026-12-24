@@ -32,8 +32,3 @@
     left: 4px;
     text-align: left;
 }
-
-/* Ranbooru settings with a hover description (javascript/ranbooru_hints.js). */
-.ranbooru-hint {
-    cursor: help;
-}
